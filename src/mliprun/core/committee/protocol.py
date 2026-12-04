@@ -9,9 +9,12 @@ all of them at once. Do not add numpy, ASE, or a sibling mliprun module.
 One JSON object per line, in both directions:
 
     -> {"cmd": "load", "mlip": "uma-s-1p2", "uma_task": "oc20", ...}
-    <- {"ok": true, "t_load": 22.8, "versions": {...}}
+    <- {"ok": true, "t_load": 22.8, "versions": {...}, "has_stress": true}
     -> {"cmd": "calc", "numbers": [...], "positions": [[...]], ...}
     <- {"ok": true, "energy": -73.679, "forces": [[...]], "t_calc": 0.207}
+    -> {"cmd": "calc", "numbers": [...], ..., "stress": true}
+    <- {"ok": true, "energy": -73.679, "forces": [[...]], "stress": [...],
+        "t_calc": 0.207}
     -> {"cmd": "quit"}
 
 Design: docs/superpowers/specs/2026-09-04-committee-uncertainty-design.md

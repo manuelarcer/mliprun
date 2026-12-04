@@ -49,6 +49,31 @@ class TestRoundTrip:
         assert versions["executable"] == sys.executable
         assert member.versions is versions
 
+    def test_member_has_stress_after_start(self, member):
+        member.start()
+        assert member.has_stress is True
+
+    def test_member_calculate_returns_stress_when_asked(self, member):
+        member.start()
+        result = member.calculate(*_as_request(_geometry()), stress=True)
+        assert len(result) == 3
+        assert len(result[2]) == 6
+
+    def test_member_calculate_two_tuple_by_default(self, member):
+        member.start()
+        assert len(member.calculate(*_as_request(_geometry()))) == 2
+
+    @pytest.mark.parametrize("bad", [None, [1.0] * 5, "abc", 3.0])
+    def test_missing_or_malformed_stress_raises_member_error(
+            self, member, monkeypatch, bad):
+        member.start()
+        reply = {"ok": True, "energy": -1.0, "forces": [[0.0, 0.0, 0.0]]}
+        if bad is not None:
+            reply["stress"] = bad
+        monkeypatch.setattr(member, "_exchange", lambda req, timeout: reply)
+        with pytest.raises(MemberError, match="member_a.*malformed calc"):
+            member.calculate(*_as_request(_geometry()), stress=True)
+
     def test_calculate_matches_in_process_emt_exactly(self, member):
         member.start()
         atoms = _geometry()

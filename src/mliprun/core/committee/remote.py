@@ -130,6 +130,8 @@ class RemoteMember:
         #: Kept after teardown so a caller can still say which process ran.
         self.pid = None
         self.versions: dict = {}
+        #: Whether the member's model can return a stress. Set by start().
+        self.has_stress = False
         self._proc = None
         self._log = None
         self._buffer = bytearray()
@@ -199,6 +201,7 @@ class RemoteMember:
                                   device=self.device),
             self.load_timeout)
         self.versions = response.get("versions", {})
+        self.has_stress = bool(response.get("has_stress", False))
         return self.versions
 
     def close(self, timeout: float = _QUIT_GRACE_S) -> None:
@@ -256,21 +259,37 @@ class RemoteMember:
 
     # -- requests ----------------------------------------------------------
 
-    def calculate(self, numbers, positions, cell, pbc):
-        """Single-point this geometry. Returns ``(energy, forces)``.
+    def calculate(self, numbers, positions, cell, pbc, stress=False):
+        """Single-point this geometry.
+
+        Returns ``(energy, forces)``, or ``(energy, forces, stress)`` when
+        ``stress`` is True. ``stress`` is the 6-component Voigt list in eV/A^3.
 
         ``forces`` comes back as a nested list; the caller converts. Raw
         forces, with no constraints applied -- those stay driver-side.
         """
         response = self._exchange(
-            protocol.calc_request(numbers, positions, cell, pbc), self.timeout)
+            protocol.calc_request(numbers, positions, cell, pbc,
+                                  stress=stress), self.timeout)
         try:
             energy = float(response["energy"])
             forces = response["forces"]
         except (KeyError, TypeError, ValueError) as exc:
             raise MemberError(self.name, f"malformed calc response: {exc}",
                               self.log_path) from exc
-        return energy, forces
+        if not stress:
+            return energy, forces
+        try:
+            stress_voigt = response["stress"]
+            if (not isinstance(stress_voigt, (list, tuple))
+                    or len(stress_voigt) != 6):
+                raise ValueError("stress must be a list of 6 numbers, got "
+                                 f"{stress_voigt!r}")
+            stress_voigt = [float(x) for x in stress_voigt]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MemberError(self.name, f"malformed calc response: {exc}",
+                              self.log_path) from exc
+        return energy, forces, stress_voigt
 
     def _exchange(self, request: dict, timeout: float) -> dict:
         if not self.is_alive:
