@@ -55,7 +55,8 @@ class TestTraceWriter:
             "E_member_a_eV", "E_member_b_eV", "fmax_eV_per_A",
             "sigma_max_free_eV_per_A", "sigma_mean_free_eV_per_A",
             "worst_atom_free", "sigma_max_all_eV_per_A",
-            "sigma_mean_all_eV_per_A", "n_free_atoms", "mixed_theory",
+            "sigma_mean_all_eV_per_A", "stress_sigma_max_GPa",
+            "n_free_atoms", "mixed_theory",
         ]
 
     def test_values_land_in_the_right_columns(self, tmp_path):
@@ -237,6 +238,19 @@ class TestTraceCarriesBothSigmas:
         assert row["sigma_mean_all_eV_per_A"] == pytest.approx(0.5)
         assert row["n_free_atoms"] == 1
 
+    def test_trace_has_stress_column(self, tmp_path):
+        path = tmp_path / "t.csv"
+        writer = CommitteeTraceWriter(path, ["a", "b"], False)
+        writer.write_step(0, _latest({"a": -1.0, "b": -3.0}, [0.1, 0.2]), 0.5)
+        stressed = _latest({"a": -1.0, "b": -3.0}, [0.1, 0.2])
+        stressed["stress_sigma_max_GPa"] = 1.5
+        writer.write_step(1, stressed, 0.4)
+        writer.close()
+        rows = _read(path)
+        assert "stress_sigma_max_GPa" in path.read_text().splitlines()[0]
+        assert rows[0]["stress_sigma_max_GPa"] == ""
+        assert float(rows[1]["stress_sigma_max_GPa"]) == pytest.approx(1.5)
+
     def test_the_header_names_the_new_columns(self, tmp_path):
         writer = CommitteeTraceWriter(tmp_path / "t.csv", ["a", "b"], False)
         writer.close()
@@ -252,7 +266,10 @@ class TestTraceCarriesBothSigmas:
         writer = CommitteeTraceWriter(tmp_path / "t.csv", ["a", "b"], False)
         writer.close()
         header = (tmp_path / "t.csv").read_text().splitlines()[0].split(",")
-        sigma_columns = [c for c in header if "sigma" in c]
+        # The stress spread is a cell-level quantity with no free/all
+        # population; its name carries its unit and quantity instead.
+        sigma_columns = [c for c in header
+                         if "sigma" in c and not c.startswith("stress_")]
         assert sigma_columns          # guard against an empty header
         assert all("free" in c or "all" in c for c in sigma_columns)
 
@@ -351,3 +368,14 @@ class TestNoThresholdAssertsNothing:
         assert summary["sigma_max_all_final_eV_per_A"] == pytest.approx(0.9)
         assert summary["n_free_atoms"] == 1
         assert summary["unhandled_constraints"] == ["FixBondLength"]
+
+
+class TestStressSummary:
+    def test_summary_has_stress_key(self):
+        assert uncertainty_summary([], None)["stress_sigma_max_final_GPa"] is None
+
+    def test_summary_carries_final_stress_spread(self):
+        latest = _latest({"a": -1.0, "b": -3.0}, [0.1, 0.2])
+        latest["stress_sigma_max_GPa"] = 2.5
+        summary = uncertainty_summary([], latest)
+        assert summary["stress_sigma_max_final_GPa"] == pytest.approx(2.5)

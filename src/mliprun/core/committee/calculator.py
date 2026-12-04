@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
+from ase.units import GPa
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,38 @@ def free_component_mask(atoms):
         else:
             unhandled.add(kind)
     return mask, sorted(unhandled)
+
+
+def stress_statistics(stresses) -> dict:
+    """Reduce the members' stresses to a mean and a spread.
+
+    Parameters
+    ----------
+    stresses : array-like, shape (M, 6)
+        One Voigt stress per member, ``[xx, yy, zz, yz, xz, xy]`` in eV/A^3
+        (ASE convention and sign).
+
+    Returns
+    -------
+    dict
+        ``stress_mean`` (6,) in eV/A^3, and ``stress_sigma_max_GPa`` (float):
+        the standard deviation across members (``ddof=1``) per Voigt
+        component, converted to GPa, then the maximum over the six.
+
+    Raises
+    ------
+    ValueError
+        If the shape is not ``(M, 6)`` or fewer than two members are given.
+    """
+    stresses = np.asarray(stresses, dtype=float)
+    if stresses.ndim != 2 or stresses.shape[1] != 6:
+        raise ValueError(
+            f"stresses must have shape (n_members, 6), got {stresses.shape}")
+    if stresses.shape[0] < 2:
+        raise ValueError("a committee needs at least two members")
+    sigma = stresses.std(axis=0, ddof=1) / GPa
+    return {"stress_mean": stresses.mean(axis=0),
+            "stress_sigma_max_GPa": float(sigma.max())}
 
 
 def committee_statistics(energies, forces, free_mask=None) -> dict:
@@ -229,7 +262,11 @@ class CommitteeCalculator(Calculator):
         The distinct level-of-theory labels present, for the run record.
     """
 
-    implemented_properties = ["energy", "free_energy", "forces"]
+    implemented_properties = ["energy", "free_energy", "forces", "stress"]
+
+    #: When True, every evaluation also requests stress from the members.
+    #: Set by callers that relax the cell, so the trace carries the spread.
+    want_stress: bool = False
 
     def __init__(self, members, *, mixed_theory: bool = False, levels=(),
                  **kwargs):
@@ -267,6 +304,11 @@ class CommitteeCalculator(Calculator):
         #: once per force evaluation (``_evaluate`` runs every optimizer
         #: step).
         self._warned_unhandled: set = set()
+
+    def members_without_stress(self) -> list:
+        """Names of members that cannot return a stress."""
+        return [m.name for m in self.members
+                if not getattr(m, "has_stress", False)]
 
     @property
     def member_names(self) -> list:
@@ -340,14 +382,17 @@ class CommitteeCalculator(Calculator):
     def calculate(self, atoms=None, properties=("energy",),
                   system_changes=all_changes):
         super().calculate(atoms, properties, system_changes)
-        stats = self._evaluate(self.atoms)
+        want = self.want_stress or "stress" in properties
+        stats = self._evaluate(self.atoms, stress=want)
         self.results["energy"] = stats["energy_mean"]
         # ASE asks for free_energy on some paths; for these potentials it is
         # the same number.
         self.results["free_energy"] = stats["energy_mean"]
         self.results["forces"] = stats["forces_mean"]
+        if stats["stress_mean"] is not None:
+            self.results["stress"] = stats["stress_mean"]
 
-    def _evaluate(self, atoms) -> dict:
+    def _evaluate(self, atoms, stress: bool = False) -> dict:
         if self._pool is None:
             raise CommitteeError(
                 "committee has not been started: call start() before use")
@@ -357,13 +402,19 @@ class CommitteeCalculator(Calculator):
         cell = np.asarray(atoms.get_cell()).tolist()
         pbc = [bool(p) for p in atoms.get_pbc()]
 
+        # Without stress the call is exactly the positions-only one: no
+        # keyword, so members that predate the stress flag still work.
+        extra = {"stress": True} if stress else {}
         futures = {m.name: self._pool.submit(m.calculate, numbers, positions,
-                                             cell, pbc)
+                                             cell, pbc, **extra)
                    for m in self.members}
-        energies, forces, failures = {}, {}, []
+        energies, forces, stresses, failures = {}, {}, {}, []
         for name, future in futures.items():
             try:
-                energies[name], forces[name] = future.result()
+                reply = future.result()
+                energies[name], forces[name] = reply[0], reply[1]
+                if stress:
+                    stresses[name] = reply[2]
             except Exception as exc:  # noqa: BLE001 -- collect them all
                 failures.append(exc)
 
@@ -374,6 +425,8 @@ class CommitteeCalculator(Calculator):
 
         try:
             stacked = self._validate(energies, forces, len(numbers))
+            stress_stacked = (self._validate_stress(stresses) if stress
+                              else None)
         except CommitteeError:
             self.close()
             raise
@@ -396,6 +449,11 @@ class CommitteeCalculator(Calculator):
                 "committee sigma: constraint type(s) %s are not masked, so "
                 "their atoms are counted as free and sigma is over-reported",
                 ", ".join(unhandled))
+        if stress_stacked is not None:
+            stats.update(stress_statistics(stress_stacked))
+        else:
+            stats["stress_mean"] = None
+            stats["stress_sigma_max_GPa"] = None
         stats["energies"] = dict(energies)
         # Every member's own forces, in `self.members` order (verified by
         # reading `_validate`: `stacked` is built by a plain `for member in
@@ -429,6 +487,26 @@ class CommitteeCalculator(Calculator):
             if not np.isfinite(energies[member.name]):
                 raise CommitteeError(
                     f"member '{member.name}' returned a non-finite energy")
+            stacked.append(array)
+        return np.stack(stacked)
+
+
+    def _validate_stress(self, stresses: dict):
+        """Check every member's stress, naming the member that is wrong."""
+        stacked = []
+        for member in self.members:
+            try:
+                array = np.asarray(stresses[member.name], dtype=float)
+            except (TypeError, ValueError):
+                raise CommitteeError(
+                    f"member '{member.name}' returned a malformed stress")
+            if array.shape != (6,):
+                raise CommitteeError(
+                    f"member '{member.name}' returned stress of shape "
+                    f"{array.shape}, expected (6,)")
+            if not np.isfinite(array).all():
+                raise CommitteeError(
+                    f"member '{member.name}' returned a non-finite stress")
             stacked.append(array)
         return np.stack(stacked)
 
@@ -487,7 +565,7 @@ class CommitteeTraceWriter:
             + ["fmax_eV_per_A", "sigma_max_free_eV_per_A",
                "sigma_mean_free_eV_per_A", "worst_atom_free",
                "sigma_max_all_eV_per_A", "sigma_mean_all_eV_per_A",
-               "n_free_atoms", "mixed_theory"]
+               "stress_sigma_max_GPa", "n_free_atoms", "mixed_theory"]
         )
         self._handle = open(self.path, "w", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._handle,
@@ -511,6 +589,9 @@ class CommitteeTraceWriter:
             "worst_atom_free": int(latest["worst_atom_free"]),
             "sigma_max_all_eV_per_A": float(latest["sigma_max_all"]),
             "sigma_mean_all_eV_per_A": float(latest["sigma_mean_all"]),
+            "stress_sigma_max_GPa": (
+                "" if latest.get("stress_sigma_max_GPa") is None
+                else float(latest["stress_sigma_max_GPa"])),
             "n_free_atoms": int(latest["n_free_atoms"]),
             "mixed_theory": self.mixed_theory,
         }
@@ -623,6 +704,7 @@ def uncertainty_summary(rows, latest, *, threshold=None,
         "sigma_max_free_final_eV_per_A": None,
         "sigma_mean_free_final_eV_per_A": None,
         "sigma_max_all_final_eV_per_A": None,
+        "stress_sigma_max_final_GPa": None,
         "sigma_mean_all_final_eV_per_A": None,
         "sigma_max_free_peak_eV_per_A": None,
         "sigma_max_free_over_fmax_final": None,
@@ -657,6 +739,9 @@ def uncertainty_summary(rows, latest, *, threshold=None,
         summary["sigma_mean_all_final_eV_per_A"] = float(
             latest["sigma_mean_all"])
         summary["n_free_atoms"] = int(latest["n_free_atoms"])
+        stress_sigma = latest.get("stress_sigma_max_GPa")
+        summary["stress_sigma_max_final_GPa"] = (
+            None if stress_sigma is None else float(stress_sigma))
         summary["unhandled_constraints"] = list(
             latest.get("unhandled_constraints", []))
         if symbols is not None and worst_free < len(symbols):

@@ -3,11 +3,13 @@ import numpy as np
 import pytest
 from ase import Atoms
 from ase.constraints import FixAtoms, FixCartesian
+from ase.units import GPa
 
 from mliprun.core.committee.calculator import (
     aligned_energy_spread,
     committee_statistics,
     free_component_mask,
+    stress_statistics,
 )
 
 
@@ -212,3 +214,20 @@ class TestConstrainedComponentsAreMasked:
         with pytest.raises(ValueError, match="free_mask"):
             committee_statistics([0.0, 0.0], _two_atoms_sigma_on_x(0.9, 0.1),
                                  free_mask=np.ones((3, 3), dtype=bool))
+
+
+class TestStressStatistics:
+    def test_stress_statistics_mean_and_spread(self):
+        stresses = [[0, 0, 0, 0, 0, 0], [2 * GPa, 0, 0, 0, 0, 0]]
+        out = stress_statistics(stresses)
+        assert out["stress_mean"].shape == (6,)
+        assert out["stress_mean"][0] == pytest.approx(GPa)
+        assert out["stress_sigma_max_GPa"] == pytest.approx(2 / np.sqrt(2))
+
+    def test_stress_statistics_rejects_bad_shape(self):
+        with pytest.raises(ValueError):
+            stress_statistics(np.zeros((2, 3)))
+
+    def test_stress_statistics_rejects_single_member(self):
+        with pytest.raises(ValueError):
+            stress_statistics(np.zeros((1, 6)))

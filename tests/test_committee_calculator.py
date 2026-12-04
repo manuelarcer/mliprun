@@ -377,3 +377,85 @@ class TestConstraintsReachTheStatistic:
         assert calc.latest["n_free_atoms"] == 2
         warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
         assert len(warnings) == 1
+
+
+class StressFake(FakeMember):
+    """Fake member that supports the stress flag."""
+
+    def __init__(self, name, energy, forces, stress=None, has_stress=True):
+        super().__init__(name, energy, forces)
+        self.has_stress = has_stress
+        self.stress = stress
+
+    def calculate(self, numbers, positions, cell, pbc, stress=False):
+        self.n_calls += 1
+        if stress:
+            return self.energy, self.forces, self.stress
+        return self.energy, self.forces
+
+
+class TestCommitteeStress:
+    def test_committee_stress_matches_emt(self, tmp_path):
+        from ase.build import bulk as _bulk
+        atoms = _bulk("Cu", "fcc", a=3.7, cubic=True)
+        committee = _emt_committee(tmp_path, n=2)
+        committee.want_stress = True
+        committee.start()
+        atoms.calc = committee
+        try:
+            stress = atoms.get_stress()
+        finally:
+            committee.close()
+        reference = _bulk("Cu", "fcc", a=3.7, cubic=True)
+        reference.calc = EMT()
+        assert stress == pytest.approx(reference.get_stress(), abs=1e-10)
+        assert committee.latest["stress_sigma_max_GPa"] == 0.0
+
+    def test_get_stress_without_want_stress_still_works(self, tmp_path):
+        from ase.build import bulk as _bulk
+        atoms = _bulk("Cu", "fcc", a=3.7, cubic=True)
+        committee = _emt_committee(tmp_path, n=2)
+        assert committee.want_stress is False
+        committee.start()
+        atoms.calc = committee
+        try:
+            stress = atoms.get_stress()
+        finally:
+            committee.close()
+        reference = _bulk("Cu", "fcc", a=3.7, cubic=True)
+        reference.calc = EMT()
+        assert stress == pytest.approx(reference.get_stress(), abs=1e-10)
+
+    def test_positions_only_latest_has_no_stress(self):
+        forces = np.zeros((2, 3)).tolist()
+        committee = CommitteeCalculator(
+            [FakeMember("a", -1.0, forces), FakeMember("b", -2.0, forces)])
+        committee.start()
+        atoms = bulk("Cu", "fcc", a=3.6) * (2, 1, 1)
+        atoms.calc = committee
+        atoms.get_forces()
+        assert committee.latest["stress_mean"] is None
+        assert committee.latest["stress_sigma_max_GPa"] is None
+
+    @pytest.mark.parametrize("bad", [[0.0, 0.0, 0.0],
+                                     [0.0, float("nan"), 0, 0, 0, 0]])
+    def test_malformed_member_stress_is_named(self, bad):
+        forces = np.zeros((2, 3)).tolist()
+        good = StressFake("member_a", -1.0, forces, [0.0] * 6)
+        broken = StressFake("member_b", -1.0, forces, bad)
+        committee = CommitteeCalculator([good, broken])
+        committee.want_stress = True
+        committee.start()
+        atoms = bulk("Cu", "fcc", a=3.6) * (2, 1, 1)
+        atoms.calc = committee
+        with pytest.raises(CommitteeError, match="member_b"):
+            atoms.get_stress()
+        assert broken.closed
+
+    def test_members_without_stress(self):
+        forces = np.zeros((2, 3)).tolist()
+        committee = CommitteeCalculator([
+            StressFake("member_a", -1.0, forces, has_stress=True),
+            StressFake("member_b", -1.0, forces, has_stress=False),
+            FakeMember("member_c", -1.0, forces)])
+        assert committee.members_without_stress() == ["member_b", "member_c"]
