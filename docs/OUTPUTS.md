@@ -193,7 +193,7 @@ With `--relax-cell`, the two sides of that comparison are not quite the same
 quantity. `fmax_eV_per_A` then includes the cell virials the cell filter emits
 alongside the atomic forces, because that is what the optimizer's convergence
 test uses, while `sigma_max_free` is disagreement about **atomic forces
-only**: the members are asked for forces, never for a stress. Read a flag on
+only**: the stress disagreement is reported separately (`stress_sigma_max_GPa`) and never enters it. Read a flag on
 a cell relaxation as "the members disagree about the atomic forces by more
 than the combined force/virial tolerance", not as a like-for-like ratio.
 

@@ -119,3 +119,34 @@ def test_a_tripped_threshold_does_not_claim_a_located_minimum(structure,
     assert result.exit_code == 0, result.output
     assert "deserves a DFT check" in result.output
     assert "The located minimum sits inside" not in result.output
+
+
+def test_periodic_bulk_asks_no_member_for_stress(tmp_path, monkeypatch):
+    """A fully periodic cell must not make the committee compute stress.
+
+    singlepoint calls atoms.get_stress() on a periodic structure. Without
+    `want_stress` that raises PropertyNotImplementedError, which is recorded
+    as "stress unavailable", and no extra evaluation is spent on it.
+    """
+    from ase.build import bulk
+    from mliprun.core.committee.calculator import CommitteeCalculator
+    asked = []
+    original = CommitteeCalculator._evaluate
+
+    def spy(self, atoms, stress=False):
+        asked.append(stress)
+        return original(self, atoms, stress=stress)
+
+    monkeypatch.setattr(CommitteeCalculator, "_evaluate", spy)
+    path = tmp_path / "POSCAR"
+    write(path, bulk("Cu", "fcc", a=3.7, cubic=True), format="vasp")
+    result = runner.invoke(app, [
+        "run", "--structure", str(path),
+        "--committee", str(_committee_file(tmp_path))])
+    assert result.exit_code == 0, result.stdout
+    assert asked and not any(asked)
+    assert asked.count(False) == len(asked)
+    record = json.loads((tmp_path / "mliprun_run.json").read_text())
+    results = record["stages"][0]["results"]
+    assert results["stress_GPa"] is None
+    assert results["stress_unavailable_reason"]

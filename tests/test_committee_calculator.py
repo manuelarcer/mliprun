@@ -411,20 +411,27 @@ class TestCommitteeStress:
         assert stress == pytest.approx(reference.get_stress(), abs=1e-10)
         assert committee.latest["stress_sigma_max_GPa"] == 0.0
 
-    def test_get_stress_without_want_stress_still_works(self, tmp_path):
+    def test_get_stress_without_want_stress_is_not_implemented(
+            self, tmp_path):
         from ase.build import bulk as _bulk
+        from ase.calculators.calculator import PropertyNotImplementedError
         atoms = _bulk("Cu", "fcc", a=3.7, cubic=True)
         committee = _emt_committee(tmp_path, n=2)
         assert committee.want_stress is False
         committee.start()
         atoms.calc = committee
         try:
-            stress = atoms.get_stress()
+            atoms.get_forces()
+            with pytest.raises(PropertyNotImplementedError):
+                atoms.get_stress()
+            assert committee.n_evaluations == 1
+            assert committee.latest["stress_mean"] is None
+            # The committee is still open and usable.
+            atoms.rattle(0.01, seed=1)
+            atoms.get_forces()
+            assert committee.n_evaluations == 2
         finally:
             committee.close()
-        reference = _bulk("Cu", "fcc", a=3.7, cubic=True)
-        reference.calc = EMT()
-        assert stress == pytest.approx(reference.get_stress(), abs=1e-10)
 
     def test_positions_only_latest_has_no_stress(self):
         forces = np.zeros((2, 3)).tolist()

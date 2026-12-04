@@ -265,7 +265,10 @@ class CommitteeCalculator(Calculator):
     implemented_properties = ["energy", "free_energy", "forces", "stress"]
 
     #: When True, every evaluation also requests stress from the members.
-    #: Set by callers that relax the cell, so the trace carries the spread.
+    #: Set only by callers that relax the cell, so the trace carries the
+    #: spread. When False, "stress" is listed in implemented_properties but
+    #: is never computed: ASE's get_stress() raises
+    #: PropertyNotImplementedError.
     want_stress: bool = False
 
     def __init__(self, members, *, mixed_theory: bool = False, levels=(),
@@ -382,8 +385,20 @@ class CommitteeCalculator(Calculator):
     def calculate(self, atoms=None, properties=("energy",),
                   system_changes=all_changes):
         super().calculate(atoms, properties, system_changes)
-        want = self.want_stress or "stress" in properties
-        stats = self._evaluate(self.atoms, stress=want)
+        if (not self.want_stress and "stress" in properties
+                and "forces" in self.results):
+            # ASE re-calls calculate() for a property missing from results.
+            # The positions are unchanged and stress will not be computed,
+            # so re-evaluating would only repeat the same evaluation; the
+            # caller's get_stress() then raises PropertyNotImplementedError.
+            return
+        # Stress is requested only when the caller set `want_stress` (cell
+        # relaxation). ASE asking for "stress" does not trigger it: a
+        # singlepoint or frequency run must stay one positions-only
+        # evaluation, and without the flag ASE raises
+        # PropertyNotImplementedError, which those callers record as
+        # "stress unavailable".
+        stats = self._evaluate(self.atoms, stress=self.want_stress)
         self.results["energy"] = stats["energy_mean"]
         # ASE asks for free_energy on some paths; for these potentials it is
         # the same number.

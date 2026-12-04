@@ -552,13 +552,14 @@ def run_optimization(
         # flag is reset on every run so a reused committee does not keep
         # requesting it. The refusal comes before RunRecord.begin so a refused
         # run leaves no record and no trajectory behind.
-        committee.want_stress = resolved_mode is not None
         if resolved_mode is not None:
             missing = committee.members_without_stress()
             if missing:
+                committee.want_stress = False
                 raise CommitteeError(
                     "--relax-cell needs stress from every committee member; "
                     f"these cannot predict it: {', '.join(missing)}")
+        committee.want_stress = resolved_mode is not None
 
         # The driver process is designed to have no torch at all (ADR 0001), so
         # `resolve_device("auto")` returns "cpu" here on ImportError even when

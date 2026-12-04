@@ -613,6 +613,7 @@ class TestCommitteeCellRelaxation:
                     verbose=False, relax_cell="all", committee=committee)
         finally:
             committee.close()
+        assert committee.want_stress is False
         assert not (tmp_path / "opt.traj").exists()
 
     def test_committee_reused_positions_only_stops_stress(self, tmp_path):
