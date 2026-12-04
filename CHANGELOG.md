@@ -70,8 +70,13 @@ All notable changes to this project are documented here. Format follows [Keep a 
 ### Changed
 
 - **Committee worker protocol is now version 2.** Update the mliprun
-  worker install in every member env together with the driver; an old
-  worker fails at load with the protocol-mismatch message.
+  worker install in every member env together with the driver (an editable
+  install shared by all envs updates them at once). The driver does not
+  check the version. An old (protocol 1) worker still loads and runs
+  positions-only relaxations unchanged, but its load reply does not report
+  stress, so a `--relax-cell` run is refused with "--relax-cell needs stress
+  from every committee member; these cannot predict it: <names>" and exit
+  code 1.
 - **Run record schema 6:** `provenance.aqcat_spin` and
   `provenance.aqcat_fidelity` (null for every other model). A schema-5
   record lacks both keys; a stage appended to one reports them as new
