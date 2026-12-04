@@ -757,3 +757,22 @@ class TestSigtermTeardown:
                 driver.wait(timeout=10)
             if worker_pid is not None and _pid_is_alive(worker_pid):
                 os.kill(worker_pid, signal.SIGKILL)
+
+
+class TestCommitteeCellRelaxCli:
+    def test_relax_cell_all_with_committee_writes_stress_column(
+            self, tmp_path, fake_committee_file):
+        atoms = bulk("Cu", "fcc", a=3.75, cubic=True)
+        structure = tmp_path / "POSCAR"
+        write(str(structure), atoms, format="vasp")
+        path, _ = fake_committee_file
+        result = runner.invoke(app, ["run", "--structure", str(structure),
+                                     "--committee", str(path),
+                                     "--relax-cell", "all",
+                                     "--optimizer", "fire",
+                                     "--fmax", "0.02", "--no-verbose"])
+        assert result.exit_code == 0, result.output
+        with open(tmp_path / "opt_committee.csv", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert rows and "stress_sigma_max_GPa" in rows[0]
+        assert rows[0]["stress_sigma_max_GPa"] != ""

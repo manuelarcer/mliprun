@@ -562,3 +562,99 @@ class TestThresholdIsOptIn:
         uncertainty = self._run(tmp_path)["stages"][0]["results"][
             "committee_uncertainty"]
         assert uncertainty["n_free_atoms"] == len(_rattled())
+
+
+class TestCommitteeCellRelaxation:
+    def _cu_strained(self):
+        return bulk("Cu", "fcc", a=3.75, cubic=True)
+
+    def test_committee_relax_cell_converges(self, tmp_path):
+        atoms = self._cu_strained()
+        committee = _committee(tmp_path)
+        committee.start()
+        atoms.calc = committee
+        try:
+            converged = run_optimization(
+                atoms, optimizer="fire", fmax=0.01, max_steps=500,
+                output_dir=tmp_path, model_name="committee", verbose=False,
+                relax_cell="all", committee=committee)
+        finally:
+            committee.close()
+        assert converged
+
+        reference = self._cu_strained()
+        reference.calc = EMT()
+        ref_dir = tmp_path / "reference"
+        ref_dir.mkdir()
+        run_optimization(reference, optimizer="fire", fmax=0.01,
+                         max_steps=500, output_dir=ref_dir,
+                         model_name="emt", verbose=False, relax_cell="all")
+        assert atoms.cell.lengths()[0] == pytest.approx(
+            reference.cell.lengths()[0], abs=0.005)
+
+        rows = _read_csv(tmp_path / "opt_committee.csv")
+        assert rows
+        for row in rows:
+            assert float(row["stress_sigma_max_GPa"]) == pytest.approx(
+                0.0, abs=1e-9)
+
+    def test_committee_relax_cell_refuses_member_without_stress(
+            self, tmp_path):
+        atoms = self._cu_strained()
+        committee = _committee(tmp_path)
+        committee.start()
+        committee.members[1].has_stress = False
+        atoms.calc = committee
+        try:
+            with pytest.raises(CommitteeError, match="member_1"):
+                run_optimization(
+                    atoms, optimizer="fire", fmax=0.01, max_steps=20,
+                    output_dir=tmp_path, model_name="committee",
+                    verbose=False, relax_cell="all", committee=committee)
+        finally:
+            committee.close()
+        assert not (tmp_path / "opt.traj").exists()
+
+    def test_committee_reused_positions_only_stops_stress(self, tmp_path):
+        atoms = self._cu_strained()
+        committee = _committee(tmp_path)
+        committee.start()
+        atoms.calc = committee
+        try:
+            run_optimization(atoms, optimizer="fire", fmax=0.05,
+                             max_steps=30, output_dir=tmp_path,
+                             model_name="committee", verbose=False,
+                             relax_cell="all", committee=committee)
+            assert committee.want_stress is True
+            second = tmp_path / "second"
+            second.mkdir()
+            atoms = _rattled()
+            atoms.calc = committee
+            run_optimization(atoms, optimizer="fire", fmax=0.05,
+                             max_steps=5, output_dir=second,
+                             model_name="committee", verbose=False,
+                             committee=committee)
+        finally:
+            committee.close()
+        assert committee.want_stress is False
+        rows = _read_csv(second / "opt_committee.csv")
+        assert rows
+        assert all(r["stress_sigma_max_GPa"] == "" for r in rows)
+
+    def test_committee_slab_positions_only_no_stress(self, tmp_path):
+        from ase.build import fcc111
+        slab = fcc111("Cu", size=(2, 2, 3), vacuum=6.0)
+        slab.pbc = (True, True, False)
+        slab.rattle(stdev=0.03, seed=3)
+        committee = _committee(tmp_path)
+        committee.start()
+        slab.calc = committee
+        try:
+            run_optimization(slab, fmax=0.05, max_steps=10,
+                             output_dir=tmp_path, model_name="committee",
+                             verbose=False, committee=committee)
+        finally:
+            committee.close()
+        rows = _read_csv(tmp_path / "opt_committee.csv")
+        assert rows
+        assert all(r["stress_sigma_max_GPa"] == "" for r in rows)

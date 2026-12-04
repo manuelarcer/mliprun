@@ -9,6 +9,7 @@ from ase.io import write
 from ase.optimize import BFGS, FIRE, LBFGS, BFGSLineSearch, GPMin, MDMin
 
 from mliprun.core.committee.calculator import (
+    CommitteeError,
     CommitteeTraceWriter,
     uncertainty_summary,
     write_peratom_sigma,
@@ -546,6 +547,18 @@ def run_optimization(
         # nothing was ever evaluated.
         committee.latest = None
         committee.latest_uncertainty_summary = None
+
+        # Stress is asked of the members only for a cell relaxation, and the
+        # flag is reset on every run so a reused committee does not keep
+        # requesting it. The refusal comes before RunRecord.begin so a refused
+        # run leaves no record and no trajectory behind.
+        committee.want_stress = resolved_mode is not None
+        if resolved_mode is not None:
+            missing = committee.members_without_stress()
+            if missing:
+                raise CommitteeError(
+                    "--relax-cell needs stress from every committee member; "
+                    f"these cannot predict it: {', '.join(missing)}")
 
         # The driver process is designed to have no torch at all (ADR 0001), so
         # `resolve_device("auto")` returns "cpu" here on ImportError even when
