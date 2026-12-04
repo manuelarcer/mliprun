@@ -118,6 +118,7 @@ step 300 keeps its first 300 rows.
 | `worst_atom_free` | Index of the atom with the largest free-component disagreement at this step |
 | `sigma_max_all_eV_per_A` | The same maximum with no constraint masking, kept so runs from before 2026-09-08 stay comparable |
 | `sigma_mean_all_eV_per_A` | The same mean with no constraint masking, over every atom in the cell |
+| `stress_sigma_max_GPa` | Cell-stress disagreement at this step: per Voigt component the standard deviation across members (`ddof=1`), then the maximum over the 6 components, in GPa. Empty for positions-only runs (no `--relax-cell`). No free/all split: the cell is one object |
 | `n_free_atoms` | How many atoms retain at least one free force component |
 | `mixed_theory` | Whether the committee spans more than one level of theory (see below); repeated on every row so a downstream filter needs no terminal output |
 
@@ -421,7 +422,16 @@ the meaning on purpose: a consumer that reads a schema-4 record for
   `unhandled_constraints`
   (list of constraint type names, empty when none are present),
   `energy_spread_aligned_final_eV`, `flagged` (tri-state: `true`, `false`, or
-  `null` — see [The flagging rule](#the-flagging-rule) above).
+  `null` — see [The flagging rule](#the-flagging-rule) above), and
+  `stress_sigma_max_final_GPa` (the `stress_sigma_max_GPa` statistic at the
+  final geometry, in GPa; `null` for positions-only runs).
+
+  **Amendment, 2026-12-04 (additive, schema stays 6):** `optimize run
+  --committee --relax-cell` is now supported, and the cell follows the
+  members' mean stress. The only record change is the new
+  `stress_sigma_max_final_GPa` key above; no existing key changes meaning, so a
+  consumer that ignores it is unaffected. It is a reported disagreement only:
+  `flagged` and `--uncertainty-threshold` still cover forces only.
 
 ---
 

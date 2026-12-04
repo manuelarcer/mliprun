@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Added
 
+- **`optimize run --committee --relax-cell all|volume|shape`.** The cell
+  follows the members' mean stress, as positions follow the mean force.
+  New column `stress_sigma_max_GPa` in `<stem>_committee.csv` (after
+  `sigma_mean_all_eV_per_A`) and new key
+  `results.committee_uncertainty.stress_sigma_max_final_GPa`: per Voigt
+  component the standard deviation across members (`ddof=1`), then the
+  maximum over the 6 components, in GPa; empty/null for positions-only
+  runs. The run stops with exit code 1, before the first step and before
+  any run record, if a member cannot predict stress. No stress threshold;
+  `--uncertainty-threshold` stays forces-only. Run-record schema stays 6.
 - **Transition-state verification: `mlip ts verify` and
   `neb run --verify-ts overlap|relax|both`.** Tests that a candidate TS has
   exactly one imaginary mode and that the mode connects the initial and
@@ -59,6 +69,9 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Changed
 
+- **Committee worker protocol is now version 2.** Update the mliprun
+  worker install in every member env together with the driver; an old
+  worker fails at load with the protocol-mismatch message.
 - **Run record schema 6:** `provenance.aqcat_spin` and
   `provenance.aqcat_fidelity` (null for every other model). A schema-5
   record lacks both keys; a stage appended to one reports them as new
