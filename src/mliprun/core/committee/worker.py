@@ -175,8 +175,12 @@ def _handle_calc(calc, request: dict) -> dict:
     t0 = time.perf_counter()
     energy = float(atoms.get_potential_energy())
     forces = np.asarray(atoms.get_forces(), dtype=float)
+    extra = {}
+    if request.get("stress"):
+        extra["stress"] = np.asarray(
+            atoms.get_stress(voigt=True), dtype=float).tolist()
     return protocol.ok(energy=energy, forces=forces.tolist(),
-                       t_calc=round(time.perf_counter() - t0, 6))
+                       t_calc=round(time.perf_counter() - t0, 6), **extra)
 
 
 def main(argv=None) -> int:
@@ -205,6 +209,8 @@ def main(argv=None) -> int:
                 response = protocol.ok(
                     t_load=round(time.perf_counter() - t0, 3),
                     versions=_versions(request.get("mlip")),
+                    has_stress=bool("stress" in getattr(
+                        calc, "implemented_properties", ())),
                 )
             elif command == "calc":
                 if calc is None:

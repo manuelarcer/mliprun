@@ -74,6 +74,32 @@ class TestLoadAndCalc:
         assert np.asarray(response["forces"]) == pytest.approx(
             reference.get_forces(), abs=1e-10)
 
+    def test_load_reports_has_stress(self, worker_proc):
+        response = _exchange(worker_proc, protocol.load_request("emt"))
+        assert response["has_stress"] is True
+
+    def test_worker_returns_stress_when_asked(self, worker_proc):
+        atoms = bulk("Cu", "fcc", a=3.7, cubic=True)
+        _exchange(worker_proc, protocol.load_request("emt"))
+        response = _exchange(worker_proc, protocol.calc_request(
+            atoms.get_atomic_numbers(), atoms.get_positions().tolist(),
+            np.asarray(atoms.get_cell()).tolist(), atoms.get_pbc(),
+            stress=True))
+        reference = bulk("Cu", "fcc", a=3.7, cubic=True)
+        reference.calc = EMT()
+        assert len(response["stress"]) == 6
+        assert np.asarray(response["stress"]) == pytest.approx(
+            reference.get_stress(voigt=True), abs=1e-10)
+
+    def test_worker_omits_stress_by_default(self, worker_proc):
+        atoms = _geometry()
+        _exchange(worker_proc, protocol.load_request("emt"))
+        response = _exchange(worker_proc, protocol.calc_request(
+            atoms.get_atomic_numbers(), atoms.get_positions().tolist(),
+            np.asarray(atoms.get_cell()).tolist(), atoms.get_pbc()))
+        assert response["ok"] is True
+        assert "stress" not in response
+
     def test_calc_before_load_is_an_error_not_a_crash(self, worker_proc):
         response = _exchange(worker_proc, protocol.calc_request(
             [29], [[0.0, 0.0, 0.0]], [[3.6, 0.0, 0.0], [0.0, 3.6, 0.0],

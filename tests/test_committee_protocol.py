@@ -77,6 +77,17 @@ class TestMessages:
         assert request["numbers"] == [29, 29]
         assert request["pbc"] == [True, True, True]
 
+    def test_calc_request_stress_flag_defaults_false(self):
+        args = ([29], [[0.0, 0.0, 0.0]], [[3.6, 0.0, 0.0], [0.0, 3.6, 0.0],
+                                         [0.0, 0.0, 3.6]], [True] * 3)
+        assert protocol.calc_request(*args)["stress"] is False
+        request = protocol.calc_request(*args, stress=True)
+        assert request["stress"] is True
+        assert protocol.decode(protocol.encode(request)) == request
+
+    def test_protocol_version_is_2(self):
+        assert protocol.PROTOCOL_VERSION == 2
+
     def test_ok_and_error_are_distinguishable(self):
         assert protocol.ok(energy=-1.0)["ok"] is True
         failed = protocol.error(ValueError("boom"), "Traceback ...")

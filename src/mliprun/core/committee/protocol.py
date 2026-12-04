@@ -22,7 +22,7 @@ import json
 
 #: Bumped when the message shape changes incompatibly. Sent with every
 #: ``load`` so a driver talking to a stale worker install can say so.
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 
 class ProtocolError(RuntimeError):
@@ -110,13 +110,17 @@ def load_request(mlip: str, *, uma_task=None, mace_head=None,
     }
 
 
-def calc_request(numbers, positions, cell, pbc) -> dict:
+def calc_request(numbers, positions, cell, pbc, stress: bool = False) -> dict:
     """Build a single-point request from a plain geometry.
 
     ``positions`` and ``cell`` must already be nested lists of floats.
     Constraints are deliberately absent: they stay driver-side, so the worker
     always returns raw forces and ASE applies ``FixAtoms`` in the driver
     exactly as it does for a single-model run (canon S8).
+
+    ``stress=True`` asks the worker to also return ``"stress"``: six floats
+    in eV/A^3, ASE Voigt order [xx, yy, zz, yz, xz, xy]. When ``False`` the
+    response carries no ``"stress"`` key.
     """
     return {
         "cmd": "calc",
@@ -124,6 +128,7 @@ def calc_request(numbers, positions, cell, pbc) -> dict:
         "positions": [list(row) for row in positions],
         "cell": [list(row) for row in cell],
         "pbc": [bool(p) for p in pbc],
+        "stress": bool(stress),
     }
 
 
