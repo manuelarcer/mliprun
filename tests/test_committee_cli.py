@@ -776,3 +776,21 @@ class TestCommitteeCellRelaxCli:
             rows = list(csv.DictReader(handle))
         assert rows and "stress_sigma_max_GPa" in rows[0]
         assert rows[0]["stress_sigma_max_GPa"] != ""
+
+    def test_member_without_stress_exits_cleanly(
+            self, tmp_path, fake_committee_file, monkeypatch):
+        from mliprun.core.committee.calculator import CommitteeCalculator
+        monkeypatch.setattr(CommitteeCalculator, "members_without_stress",
+                            lambda self: ["member_b"])
+        atoms = bulk("Cu", "fcc", a=3.75, cubic=True)
+        structure = tmp_path / "POSCAR"
+        write(str(structure), atoms, format="vasp")
+        path, _ = fake_committee_file
+        result = runner.invoke(app, ["run", "--structure", str(structure),
+                                     "--committee", str(path),
+                                     "--relax-cell", "all", "--no-verbose"])
+        assert result.exit_code == 1
+        assert "member_b" in result.output
+        assert "--relax-cell needs stress" in result.output
+        assert isinstance(result.exception, SystemExit)
+        assert "Traceback" not in result.output

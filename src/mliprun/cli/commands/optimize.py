@@ -10,6 +10,7 @@ from typer.core import TyperCommand
 from mliprun.core.optimize import (
     run_optimization, OPTIMIZER_MAP, resolve_cell_mode)
 from mliprun.core.run_record import BatchInfo, RunContext, new_batch_id
+from mliprun.core.committee.calculator import CommitteeError
 from mliprun.core.committee.config import CommitteeConfigError, load_committee
 from mliprun.core.committee.remote import DEFAULT_CALC_TIMEOUT_S
 from mliprun.cli.committee_session import (
@@ -268,31 +269,35 @@ def run(
             "structure_abspath": str(structure.resolve()),
         }
 
-        converged = run_optimization(
-            atoms=atoms,
-            optimizer=optimizer,
-            fmax=fmax,
-            max_steps=max_steps,
-            trajectory=trajectory,
-            logfile=logfile,
-            output_dir=output_dir,
-            model_name=mlip,
-            verbose=verbose,
-            relax_cell=resolved_mode or False,
-            plot=plot,
-            uncertainty_plot=uncertainty_plot,
-            run_context=run_context,
-            device_requested=device,
-            device_resolved=_resolve_device(device),
-            uma_task=uma_task,
-            mace_head=mace_head,
-            sevennet_task=sevennet_task,
-            committee=committee_calc,
-            committee_config=committee_config,
-            uncertainty_threshold=uncertainty_threshold,
-            aqcat_spin=aqcat_spin,
-            aqcat_fidelity=aqcat_fidelity,
-        )
+        try:
+            converged = run_optimization(
+                atoms=atoms,
+                optimizer=optimizer,
+                fmax=fmax,
+                max_steps=max_steps,
+                trajectory=trajectory,
+                logfile=logfile,
+                output_dir=output_dir,
+                model_name=mlip,
+                verbose=verbose,
+                relax_cell=resolved_mode or False,
+                plot=plot,
+                uncertainty_plot=uncertainty_plot,
+                run_context=run_context,
+                device_requested=device,
+                device_resolved=_resolve_device(device),
+                uma_task=uma_task,
+                mace_head=mace_head,
+                sevennet_task=sevennet_task,
+                committee=committee_calc,
+                committee_config=committee_config,
+                uncertainty_threshold=uncertainty_threshold,
+                aqcat_spin=aqcat_spin,
+                aqcat_fidelity=aqcat_fidelity,
+            )
+        except CommitteeError as exc:
+            typer.echo(f"❌ {exc}")
+            raise typer.Exit(1)
 
     # Save parameters
     _write_params(output_dir / "opt_params.txt", mlip, uma_task, mace_head,
