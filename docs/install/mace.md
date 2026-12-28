@@ -14,11 +14,11 @@ conda activate mlip-mace
 
 # Pick ONE torch line depending on your hardware.
 # CUDA 12.1 (typical HPC GPU node):
-pip install torch --index-url https://download.pytorch.org/whl/cu121
+pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cu121
 # CPU-only (laptops, login nodes without GPU):
-# pip install torch --index-url https://download.pytorch.org/whl/cpu
+# pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
 
-pip install mace-torch ase
+pip install "torch<2.16" mace-torch ase
 pip install -e /path/to/mliprun   # or: pip install mliprun
 ```
 
@@ -29,10 +29,12 @@ python3.11 -m venv .venv-mace
 source .venv-mace/bin/activate
 
 # Pick ONE torch line as above.
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install mace-torch ase
+pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+pip install "torch<2.16" mace-torch ase
 pip install -e /path/to/mliprun
 ```
+
+> **Why `torch<2.16`** (added 2026-12-28): `mace-torch` 0.3.17 requires `e3nn` 0.4.4, which fails to import on torch 2.16 with `AttributeError: module 'torch.jit' has no attribute 'script'`. Remove the pin once a `mace-torch` release supports torch 2.16; the fresh-install smoke test (`.github/workflows/install-smoke.yml`) carries the same pin.
 
 ## Sanity check
 

@@ -20,7 +20,7 @@ pip install -e ".[dev,neb]"   # dev = pytest + coverage tools; neb = optional as
 # Optionally install ONE MLIP for integration tests. One MLIP per environment —
 # the packages pin incompatible torch/e3nn versions (see docs/adr/0001-per-mlip-envs.md
 # and the recipes in docs/install/README.md):
-pip install mace-torch      # simplest — works immediately, no access request
+pip install "torch<2.16" mace-torch   # simplest, no access request (pin: see docs/install/mace.md)
 mlip doctor                 # verify what the environment can run
 ```
 

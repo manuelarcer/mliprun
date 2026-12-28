@@ -43,8 +43,11 @@ jobs:
 
       - name: Install MACE (CPU torch to keep the runner light)
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install mace-torch
+          # torch<2.16: e3nn 0.4.4 (required by mace-torch 0.3.17) fails to import
+          # on torch 2.16 (torch.jit.script missing). Drop the pin once mace-torch
+          # supports it; keep it in step with docs/INSTALL.md and docs/install/mace.md.
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" mace-torch
 
       - name: mlip doctor gates the environment
         run: |

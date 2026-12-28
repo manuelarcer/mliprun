@@ -252,7 +252,7 @@ Works with UMA, MACE, SevenNet and CHGNet.{live}
 git clone {REPO}.git && cd mliprun
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[neb]"
-pip install mace-torch   # or UMA, SevenNet, CHGNet: one MLIP per environment
+pip install "torch<2.16" mace-torch   # or UMA, SevenNet, CHGNet: one MLIP per environment
 mlip doctor
 ```
 
