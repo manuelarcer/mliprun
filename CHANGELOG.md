@@ -101,6 +101,11 @@ All notable changes to this project are documented here. Format follows [Keep a 
   `neb_parameters.txt` instead of writing the placeholder, and the parser
   skips a `(from restart)` value, so folders already written by an older
   restart also restart again.
+- **`neb run --dyneb` works on ASE 3.30.** It crashed with
+  `TypeError: NEB.__init__() got an unexpected keyword argument
+  'dynamic_relaxation'`, because ASE 3.30.0 removed that argument from
+  `DyNEB` (the class is always dynamic there). mliprun no longer passes it;
+  on older ASE the default is already `True`, so the behaviour is unchanged.
 
 ## [0.5.0] - 2026-10-16
 
