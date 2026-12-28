@@ -838,7 +838,9 @@ class CustomNEB:
         if dyneb:
             # DyNEB requires its own fmax to equal the fmax handed to the
             # optimizer's run() below; both come from self.fmax.
-            neb = DyNEB(self.images, fmax=self.fmax, dynamic_relaxation=True,
+            # Do not pass dynamic_relaxation: ASE 3.30 removed the argument
+            # (DyNEB is always dynamic there) and older ASE defaults it to True.
+            neb = DyNEB(self.images, fmax=self.fmax,
                         scale_fmax=scale_fmax, **neb_kwargs)
         else:
             neb = NEB(self.images, **neb_kwargs)

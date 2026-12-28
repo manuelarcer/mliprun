@@ -40,7 +40,8 @@ def _emt_neb(output_dir, monkeypatch, fmax=0.1):
 
 class TestDynebEngineSelection:
     def test_dyneb_true_builds_dyneb_with_consistent_fmax(self, tmp_workdir, monkeypatch):
-        """dyneb=True must construct ase DyNEB with dynamic relaxation on,
+        """dyneb=True must construct ase DyNEB with dynamic relaxation left
+        at the ASE default (the argument was removed in ASE 3.30),
         the NEB fmax (DyNEB requires it to equal the optimizer's fmax),
         the forwarded scale_fmax, and the same tangent method as plain NEB."""
         captured = {}
@@ -55,7 +56,8 @@ class TestDynebEngineSelection:
         neb = _emt_neb(tmp_workdir, monkeypatch)
         neb.run_neb(dyneb=True, scale_fmax=0.5, max_steps=2)
 
-        assert captured["dynamic_relaxation"] is True
+        # ASE >= 3.30 rejects the argument; ASE < 3.30 defaults it to True.
+        assert "dynamic_relaxation" not in captured
         assert captured["fmax"] == neb.fmax
         assert captured["scale_fmax"] == 0.5
         assert captured["method"] == "improvedtangent"
