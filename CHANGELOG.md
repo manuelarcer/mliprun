@@ -101,6 +101,13 @@ All notable changes to this project are documented here. Format follows [Keep a 
   `neb_parameters.txt` instead of writing the placeholder, and the parser
   skips a `(from restart)` value, so folders already written by an older
   restart also restart again.
+- **MACE install instructions pin `torch<2.16`.** `mace-torch` 0.3.17
+  requires `e3nn` 0.4.4, which fails to import on torch 2.16
+  (`AttributeError: module 'torch.jit' has no attribute 'script'`), so a
+  fresh MACE environment crashed on the first run. The pin is in
+  `README.md`, `CONTRIBUTING.md`, `docs/INSTALL.md`, `docs/install/mace.md`
+  and the fresh-install smoke test. Remove it once `mace-torch` supports
+  torch 2.16. No change to mliprun code.
 
 ## [0.5.0] - 2026-10-16
 

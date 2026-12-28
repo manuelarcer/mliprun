@@ -34,7 +34,8 @@ pip install -e ".[neb]"
 
 ```bash
 # MACE - readily usable, no access request (good default for a fresh setup)
-pip install mace-torch
+# torch<2.16 for now: mace-torch's e3nn does not import on torch 2.16
+pip install "torch<2.16" mace-torch
 
 # UMA models (FAIRChem) - most accurate, but gated on Hugging Face
 pip install fairchem-core
